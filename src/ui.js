@@ -15,8 +15,8 @@ export function createUI({ ctx, S, onStart, onReplay, onShake, onInvite, onSound
     setMode(m) { show(start, m === 'intro'); show(hud, m === 'free' || m === 'end' || m === 'tour'); show(snd, m !== 'intro' && m !== 'demo'); if (m !== 'tour') show(cap, false); if (m !== 'free') show(hint, false); root.dataset.mode = m; },
     touched() { if (hinted && performance.now() - hinted > 1800) show(hint, false); }, caption(s) { cap.textContent = s; show(cap, !!s); }, update(S) { // подсказка один раз, когда экран свободен от звёздного текста и билета
       if (hinted || S.mode !== 'free' || root.dataset.mode !== 'free' || !(S.world === 'town' || S.camDist > 96)) return; hinted = performance.now();
-      hint.textContent = mobile ? 'Крутите пальцем, приближайте щипком, резко взмахните — поднимется буран' : 'Крутите мышью, колесом — внутрь шара, резкий взмах — буран'; show(hint, true); setTimeout(() => show(hint, false), 5200);
-    }, extra: $('.extra'),
-    lost() { document.querySelector('.fail div').innerHTML = 'Картинка уснула.<br>Коснитесь, чтобы продолжить'; document.documentElement.classList.add('failed'); addEventListener('pointerdown', () => location.reload(), { once: true }); },
+      hint.textContent = mobile ? 'Крути пальцем, приближай щипком, а тряхнёшь — поднимется буран' : 'Крути мышью, колесом — внутрь шара, резкий взмах — буран'; show(hint, true); setTimeout(() => show(hint, false), 5200);
+    }, shakeHint(s) { $('.extra').textContent = s; },
+    lost() { document.querySelector('.fail div').innerHTML = 'Картинка уснула.<br>Коснись, чтобы продолжить'; document.documentElement.classList.add('failed'); addEventListener('pointerdown', () => location.reload(), { once: true }); },
   };
 }

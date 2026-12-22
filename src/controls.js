@@ -4,25 +4,26 @@ import { GLOBE, SILL_Y, CANDLE, clamp, smooth, lerp } from './layout.js';
 
 const OBST = [{ x: CANDLE.x, z: CANDLE.z, r: 34, top: 72 }, { x: 172, z: -38, r: 58, top: 48 }, { x: 175, z: 70, r: 70, top: -8 }];
 
-export function createControls(el, { onShake, onUserInput, heightAt, lookY = () => 16 }) {
+export function createControls(el, { onShake, onUserInput, onTap, heightAt, lookY = () => 16 }) {
   const target = new THREE.Vector3(0, 12, 0), goal = { th: 0, ph: 0.12, r: 300 }, cur = { th: 0, ph: 0.12, r: 300 }; let vTh = 0, vPh = 0, enabled = false, from = null, blend = 1;
   const R_MIN = 9, R_MAX = 460, wide = () => clamp(1.15 / (innerWidth / innerHeight), 1, 1.35); // на вертикальном экране отходим дальше
-  const pts = new Map(); let pinch = 0, swing = 0, lastSwing = 0, moved = 0, lastMove = 0, floor = 0;
+  const pts = new Map(); let pinch = 0, swing = 0, lastSwing = 0, moved = 0, lastMove = 0, floor = 0, downAt = 0, held = false; const SLOP = 9; // меньше — это касание, а не поворот
+  const grab = () => { if (!held) { held = true; onUserInput?.(); } };
   let ly = lookY(); const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
 
   function set(p, t) { // подхватить камеру там, где закончился сюжет
     const d = new THREE.Vector3().subVectors(p, target); goal.r = cur.r = clamp(d.length(), R_MIN, R_MAX); goal.th = cur.th = Math.atan2(d.x, d.z); goal.ph = cur.ph = Math.asin(clamp(d.y / d.length(), -1, 1)); from = { p: p.clone(), t: t.clone() }; blend = 0; vTh = vPh = 0;
   }
-  const down = (e) => { if (!enabled || (e.pointerType === 'mouse' && e.button !== 0)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp }); el.setPointerCapture?.(e.pointerId); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } onUserInput?.(); };
+  const down = (e) => { if (!enabled || (e.pointerType === 'mouse' && e.button !== 0)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp }); el.setPointerCapture?.(e.pointerId); if (pts.size === 1) { moved = 0; held = false; downAt = e.timeStamp; } if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); grab(); } };
   const move = (e) => {
-    const p = pts.get(e.pointerId); if (!p || !enabled) return; if (e.pointerType === 'mouse' && !e.buttons) { up(e); return; } const dx = e.clientX - p.x, dy = e.clientY - p.y, dt = Math.max(1, e.timeStamp - p.t); p.x = e.clientX; p.y = e.clientY; p.t = lastMove = e.timeStamp; moved += Math.abs(dx) + Math.abs(dy);
+    const p = pts.get(e.pointerId); if (!p || !enabled) return; if (e.pointerType === 'mouse' && !e.buttons) { up(e); return; } const dx = e.clientX - p.x, dy = e.clientY - p.y, dt = Math.max(1, e.timeStamp - p.t); p.x = e.clientX; p.y = e.clientY; p.t = lastMove = e.timeStamp; moved += Math.abs(dx) + Math.abs(dy); if (moved < SLOP && !held) return; grab();
     if (pts.size === 1) {
       const k = 3.6 / Math.min(innerWidth, innerHeight * 1.4) * lerp(0.55, 1, smooth(20, 120, cur.r)); goal.th -= dx * k; goal.ph = clamp(goal.ph + dy * k * 0.8, -0.35, 1.25); vTh = -dx * k / dt * 16; vPh = dy * k * 0.8 / dt * 16;
       // резкий взмах: копим пройденный угол на большой скорости
       const sp = Math.hypot(dx, dy) / dt; const m = Math.min(innerWidth, innerHeight * 1.2); if (sp > clamp(m / 650, 0.7, 1.5)) swing += Math.hypot(dx, dy); else swing *= 0.93; if (swing > Math.min(520, m * 0.45) && e.timeStamp - lastSwing > 1400) { lastSwing = e.timeStamp; swing = 0; onShake(0.9); }
     } else if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch > 0 && d > 0) zoom(pinch / d); pinch = d; }
   };
-  const up = (e) => { pts.delete(e.pointerId); if (e.timeStamp - lastMove > 80) vTh = vPh = 0; /* придержали перед отпусканием — без наката */ pinch = 0; if (!pts.size) swing = 0; };
+  const up = (e) => { if (!pts.delete(e.pointerId)) return; if (!held && !pts.size && e.type === 'pointerup' && e.timeStamp - downAt < 450) onTap?.(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); if (e.timeStamp - lastMove > 80) vTh = vPh = 0; /* придержали перед отпусканием — без наката */ pinch = 0; if (!pts.size) swing = 0; };
   const zoom = (k) => { goal.r = clamp(goal.r * k, R_MIN, R_MAX); };
   el.addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   el.addEventListener('wheel', (e) => { if (!enabled) return; e.preventDefault(); onUserInput?.(); zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 24 : 1), -120, 120) * 0.0016)); }, { passive: false });

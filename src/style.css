@@ -18,6 +18,7 @@ button,a{touch-action:manipulation}
 .start h1{font-weight:400;font-size:clamp(30px,5.2vmin + 8px,64px);line-height:1.08;letter-spacing:.01em;text-shadow:0 2px 30px rgba(0,0,0,.6)}
 .start h1,.start p{text-wrap:balance}
 .start p{margin-top:12px;font-style:italic;font-size:clamp(15px,1.5vmin + 8px,21px);color:rgba(255,243,220,.82)}
+.extra{min-height:1.4em;margin-top:18px;font-style:italic;font-size:16px;line-height:1.4;color:rgba(243,207,138,.92);text-shadow:0 1px 14px rgba(0,0,0,.7)}
 .go{margin-top:28px;font:400 20px/1 var(--serif);letter-spacing:.05em;color:#2a1605;background:linear-gradient(180deg,#ffe3a8,#e9b45e 55%,#d1933c);border:0;border-radius:999px;padding:18px 46px;cursor:pointer;box-shadow:0 10px 40px rgba(240,170,70,.35),inset 0 1px 0 rgba(255,255,255,.7);transition:transform .25s ease,box-shadow .25s ease}
 @media (hover:hover){.go:hover{transform:translateY(-2px);box-shadow:0 14px 50px rgba(240,170,70,.5),inset 0 1px 0 rgba(255,255,255,.7)}}
 .go:active{transform:scale(.98)} button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
@@ -33,6 +34,6 @@ button,a{touch-action:manipulation}
 .fail{display:none;position:fixed;inset:0;z-index:5;place-items:center;text-align:center;padding:30px;font-size:19px;line-height:1.5}
 .failed .fail{display:grid}.failed .start{display:none}
 @media (max-width:560px){.cap{bottom:calc(150px + var(--sb))}.hint{top:calc(72px + var(--st))}.hud{gap:8px;display:grid;grid-template-columns:1fr 1fr;width:min(92vw,340px);margin:0 auto;padding:0}.hud button{font-size:14.5px;padding:12px 10px}.go{padding:18px 40px}}
-@media (max-width:560px) and (max-height:700px){.start{padding-bottom:calc(3vh + var(--sb));background:linear-gradient(to top,rgba(5,7,15,.86),rgba(5,7,15,.5) 42%,rgba(5,7,15,0) 66%)}.start h1{font-size:26px}.start p{margin-top:6px}.go{margin-top:16px;padding:16px 40px}.start .pp{margin-top:6px}}
+@media (max-width:560px) and (max-height:700px){.start{padding-bottom:calc(3vh + var(--sb));background:linear-gradient(to top,rgba(5,7,15,.86),rgba(5,7,15,.5) 42%,rgba(5,7,15,0) 66%)}.start h1{font-size:26px}.start p{margin-top:6px}.go{margin-top:16px;padding:16px 40px}}
 @media (max-width:560px) and (max-height:620px){.hud{grid-template-columns:repeat(4,1fr);width:calc(100vw - 16px);gap:6px}.hud button{font-size:12px;padding:12px 2px}}
 @media (max-height:460px){.start{padding-bottom:20px}.go{margin-top:14px;padding:14px 38px}.hud{bottom:10px}.hud button{padding:10px 14px}}

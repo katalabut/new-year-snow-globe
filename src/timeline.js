@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { clamp, smooth, lerp } from './layout.js';
 
-export const T = { story: 15, total: 27, cross: 4.1, treeOn: 6.8, treeFull: 8.5, midnight: 10, exit: 12.6, shake: 13.05, swap: 15.9, enter2: 19.6, text: 20.4, ticket: 23.4 };
+export const T = { story: 15, total: 27, cross: 4.1, treeOn: 6.8, treeFull: 8.5, midnight: 10, exit: 12.6, shake: 13.05, swap: 15.9, enter2: 19.6, text: 20.4, ticket: 23.4, tear: 25.2 }; // tear — когда корешок билета отрывается сам (только ?demo и покадровая съёмка)
 
 // Натуральный кубический сплайн по времени (C2): один непрерывный полёт без рывков.
 function spline(ts, ys) {

@@ -17,6 +17,7 @@ import * as photos from './photos.js';
 import * as observatory from './observatory.js';
 import * as invite from './invite.js';
 import { createAudio } from './audio.js';
+import { createMotion } from './motion.js';
 
 const { lerp, clamp, smooth, GLOBE } = L;
 const params = new URLSearchParams(location.search), DEMO = params.has('demo');
@@ -63,7 +64,8 @@ async function boot() {
   function hasNoSnow(o) { while (o) { if (o.userData.noSnow) return true; o = o.parent; } return false; }
 
   // ---------- состояние ----------
-  const S = { t: 0, dt: 0, time: 0, mode: DEMO ? 'demo' : 'intro', world: 'town', treeLit: 0, clockMin: -8, energy: 0, milk: 0, inside: 0, midnight: 0, cam, fw: { pos: pipe.fwP, col: pipe.fwC, sum: new THREE.Color() }, shakes: [{ t: T.shake, k: 1, swap: T.swap }], T };
+  const S = { t: 0, dt: 0, time: 0, mode: DEMO ? 'demo' : 'intro', world: 'town', treeLit: 0, clockMin: -8, energy: 0, milk: 0, inside: 0, midnight: 0, cam, fw: { pos: pipe.fwP, col: pipe.fwC, sum: new THREE.Color() }, shakes: [{ t: T.shake, k: 1, swap: T.swap }], tornAt: null, stirs: [], wishes: [], tilt: { x: 0, y: 0 }, T };
+  // tornAt — когда оторван корешок; stirs — встряски звёздного неба {t, k}; wishes — касания неба {t, x, y}; tilt — наклон телефона или мышь
   const storyShakes = () => [{ t: T.shake, k: 1, swap: T.swap }];
   const worldAt = (t) => { let w = 'town'; for (const s of S.shakes) if (s.swap && t >= s.swap) w = w === 'town' ? 'obs' : 'town'; return w; };
   const J = {}, Gm = globeGroup.matrix, pivot = new THREE.Matrix4(), pivotI = new THREE.Matrix4(), tp = new THREE.Vector3(), eu = new THREE.Euler(), qu = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), kick = new THREE.Vector3(), prevJ = new THREE.Vector3(), target = new THREE.Vector3();
@@ -71,10 +73,11 @@ async function boot() {
   const hTown = bakeHeight(townScene), hObs = bakeHeight(obsScene);
   const heightAt = (x, z) => (S.world === 'town' ? hTown : hObs).at(x, z);
 
-  const audio = createAudio(ctx);
-  const ui = createUI({ ctx, S, T, onStart: start, onReplay: replay, onShake: () => { askMotion(); shake(1); }, onInvite: showInvite, onSound: (on) => audio.setMuted(!on), onAlbum: album });
-  const inv = invite.create(ctx, document.getElementById('invite'));
-  const controls = createControls(canvas, { onShake: (k) => shake(k), onUserInput: () => { ui.touched(); if (tour) { tour = null; controls.set(cam.position, target); ui.setMode('free'); } if (S.mode === 'end') toFree(); }, heightAt, lookY: () => (S.world === 'obs' ? 31 : 16) });
+  ctx.train = mods.railway; const audio = createAudio(ctx);
+  const ui = createUI({ ctx, S, T, onStart: begin, onReplay: replay, onShake: () => { motion.ask(); shake(1); }, onInvite: showInvite, onSound: (on) => audio.setMuted(!on), onAlbum: album });
+  const inv = invite.create(ctx, document.getElementById('invite'), { onTear() { S.tornAt = S.t; audio.cue('tear'); navigator.vibrate?.([18, 24, 12, 18, 40]); }, onTick(k) { audio.cue('tearTick', { k }); }, onReveal() { audio.cue('reveal'); } });
+  const motion = createMotion({ mobile: quality.mobile, onShake: phoneShake, onReady: () => ui.shakeHint('Потряси телефон') });
+  const controls = createControls(canvas, { onShake: (k) => shake(k), onUserInput: () => { ui.touched(); if (tour) { tour = null; controls.set(basePos, baseTgt); ui.setMode('free'); } if (S.mode === 'end') toFree(); }, onTap: (x, y) => { if (S.world === 'obs' && S.camDist < 96 && y > -0.2) wish(x, y); }, heightAt, lookY: () => (S.world === 'obs' ? 31 : 16) });
 
   // ---------- встряхивание, повтор, режимы ----------
   function shake(k = 1) {
@@ -82,16 +85,26 @@ async function boot() {
     if (!calm) k = Math.min(1, k); S.shakes.push({ t: S.t, k, swap: calm && !tour ? S.t + 2.8 : 0 }); if (S.shakes.length > 40) { const w = worldAt(S.t); S.shakes = S.shakes.slice(-6); if (worldAt(S.t) !== w) S.shakes.unshift({ t: -100, k: 0, swap: -99 }); }
     audio.shake(k); navigator.vibrate?.([40, 30, 60]); if (S.mode === 'end') toFree();
   }
-  function start() { S.mode = 'play'; S.t = 0; S.shakes = storyShakes(); snowClock = 0; if (replayed) { snow.reset(); prevJ.set(0, 0, 0); } tour = null; controls.enabled = false; audio.start(0); ui.setMode('play'); if (!window.DeviceMotionEvent?.requestPermission) askMotion(); }
+  // телефон встряхнули: на первом экране метёт снег, под звёздами осыпается небо, в остальное время — буран
+  function phoneShake(k) { if (S.mode === 'intro') audio.cue('slosh', { k }); else if (S.world === 'obs' && S.camDist < 96 && (S.mode === 'end' || S.mode === 'free')) stir(k); else shake(k); }
+  function stir(k) { S.stirs = [...S.stirs.slice(-3), { t: S.t, k }]; audio.cue('stir', { k }); navigator.vibrate?.([20, 40, 20]); }
+  function wish(x, y) { S.wishes = [...S.wishes.slice(-5), { t: S.t, x, y }]; audio.cue('wish', { x }); }
+  function calmSky() { S.tornAt = null; S.stirs = []; S.wishes = []; }
+  let begun = false; function begin() { if (begun) return; begun = true; audio.unlock(); motion.ask().then(() => { begun = false; start(); }); } // iPhone: сначала окно согласия на датчики, потом сюжет
+  { let px = null; const drop = () => { px = null; }; // первый экран: шар можно тряхнуть пальцем или мышью
+    canvas.addEventListener('pointerdown', (e) => { if (S.mode === 'intro') px = { x: e.clientX, y: e.clientY, t: e.timeStamp }; }); addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
+    addEventListener('pointermove', (e) => { if (!px || S.mode !== 'intro') return; const dt = e.timeStamp - px.t; if (dt < 4) return; motion.fling(e.clientX - px.x, e.clientY - px.y, dt); px = { x: e.clientX, y: e.clientY, t: e.timeStamp }; });
+    canvas.addEventListener('click', () => { if (S.mode !== 'intro') return; audio.unlock(); motion.bump(0.7); audio.cue('slosh', { k: 0.45 }); if (motion.needsAsk) motion.ask().then(() => setTimeout(() => { if (!motion.live) ui.shakeHint(''); }, 700)); }); }
+  function start() { S.mode = 'play'; S.t = 0; calmSky(); S.shakes = storyShakes(); snowClock = 0; if (replayed) { snow.reset(); prevJ.set(0, 0, 0); } tour = null; controls.enabled = false; audio.start(0); ui.setMode('play'); }
   function replay() { cut(() => { audio.stop(); replayed = true; start(); }); }
   let replayed = false;
   // смена сцены через короткое затемнение
   let cutAt = 0, cutFn = null; function cut(fn) { if (cutFn) return; cutFn = fn; cutAt = performance.now(); controls.enabled = false; }
   function cutUpdate(now) { if (!cutAt) return; const a = (now - cutAt) / 1000; if (cutFn) { S.fade = 1 - smooth(0, 0.24, a); if (a >= 0.24) { const f = cutFn; cutFn = null; cutAt = now; S.fade = 0; f(); } } else { S.fade = smooth(0, 0.5, a); if (a >= 0.5) { cutAt = 0; S.fade = 1; } } }
   function toEnd() { S.mode = 'end'; controls.set(cam.position, target); controls.enabled = true; ui.setMode('end'); }
-  function toFree() { S.mode = 'free'; controls.set(cam.position, target); controls.enabled = true; ui.setMode('free'); }
+  function toFree() { S.mode = 'free'; controls.set(basePos, baseTgt); controls.enabled = true; ui.setMode('free'); }
   function showInvite() { // снова показать приглашение: конец сюжета с момента входа в мир обсерватории
-    if (S.mode === 'play') return; cut(() => { S.shakes = storyShakes(); S.t = T.enter2 - 1.2; snow.reset(); snowClock = 0; prevJ.set(0, 0, 0); stepSnow(Math.round(S.t * 60)); // снег — как в сюжете к этому моменту
+    if (S.mode === 'play') return; cut(() => { calmSky(); S.shakes = storyShakes(); S.t = T.enter2 - 1.2; snow.reset(); snowClock = 0; prevJ.set(0, 0, 0); stepSnow(Math.round(S.t * 60)); // снег — как в сюжете к этому моменту
       S.mode = 'play'; tour = null; controls.enabled = false; audio.stop(); audio.start(S.t); ui.setMode('play'); });
   }
   // экскурсия по фотографиям: камера сама облетает баннеры
@@ -107,9 +120,6 @@ async function boot() {
     const lift = Math.sin(k * Math.PI) * Math.max(overTree(tour.from.p, tourA) ? 22 : 0, Math.min(26, tour.from.p.distanceTo(tourA) * 0.35)); cam.position.lerpVectors(tour.from.p, tourA, k); cam.position.y += lift; target.lerpVectors(tour.from.t, tourB, k); cam.lookAt(target); baseFov = lerp(tour.from.f, 48, k); return true;
   }
 
-  // телефон: встряхните сам телефон
-  let motionOn = false; function askMotion() { if (motionOn || !quality.mobile || !window.DeviceMotionEvent) return; const on = () => { motionOn = true; let e = 0; addEventListener('devicemotion', (ev) => { const a = ev.acceleration || {}; const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0); e = e * 0.8 + (m > 13 ? 1 : 0); if (e > 2.2) { e = 0; shake(1); } }); }; if (DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().then((r) => r === 'granted' && on()).catch(() => {}); else on(); }
-
   // ---------- размер, пропорции кадра ----------
   let scale = 1, baseFov = 37; const wrap = document.getElementById('stage');
   function resize() { const w = wrap.clientWidth || innerWidth, h = wrap.clientHeight || innerHeight; const dpr = Math.min(devicePixelRatio || 1, 2); let k = Math.min(dpr, Math.sqrt(quality.maxPixels / (w * h))); if (S.mode !== 'demo') k *= scale; const W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); pipe.setSize(W, H); cam.aspect = w / h; if (tour) tour.views = mods.photos?.views?.() || tour.views; }
@@ -120,10 +130,12 @@ async function boot() {
 
   // ---------- кадр ----------
   let snowClock = 0; const flameLean = new THREE.Vector2(); const fwd = new THREE.Vector3();
-  function stepSnow(upTo) { while (snow.step < upTo) { const ts = snowClock + 1 / 60; snowClock = ts; const w = worldAt(ts), swapped = w !== worldAt(ts - 1 / 60); snow.setHeight(w === 'town' ? hTown.tex : hObs.tex); jolt(ts, S.shakes, J); kick.set((J.x - prevJ.x) * -26, (J.y - prevJ.y) * -14, (J.z - prevJ.z) * -26).clampLength(0, 60); prevJ.set(J.x, J.y, J.z); snow.advance(shakeEnergy(ts, S.shakes), kick, swapped ? 0.9 : 0); } }
+  const liveEnergy = () => (S.mode === 'demo' ? 0 : motion.energy * ({ intro: 1.3, play: 0.6, end: 0.4 }[S.mode] ?? 0.6)); // вклад телефона в руке
+  function stepSnow(upTo) { while (snow.step < upTo) { const ts = snowClock + 1 / 60; snowClock = ts; const w = worldAt(ts), swapped = w !== worldAt(ts - 1 / 60); snow.setHeight(w === 'town' ? hTown.tex : hObs.tex); jolt(ts, S.shakes, J); kick.set((J.x - prevJ.x) * -26, (J.y - prevJ.y) * -14, (J.z - prevJ.z) * -26).clampLength(0, 60); if (S.mode !== 'demo') { const m = cam.matrixWorld.elements, p = motion.push; kick.x += m[0] * p.x + m[4] * p.y * 0.6; kick.y += m[1] * p.x + m[5] * p.y * 0.6; kick.z += m[2] * p.x + m[6] * p.y * 0.6; } prevJ.set(J.x, J.y, J.z); snow.advance(Math.max(shakeEnergy(ts, S.shakes), liveEnergy()), kick, swapped ? 0.9 : 0); } }
   function evaluate(t, dt) {
     S.t = t; S.dt = dt; S.time = t; S.world = worldAt(t); S.treeLit = S.mode === 'free' || S.mode === 'end' ? 1 : treeLit(t); S.clockMin = clockMinutes(t); S.energy = shakeEnergy(t, S.shakes); S.milk = milkAt(t, S.shakes); S.midnight = t - T.midnight;
-    jolt(t, S.shakes, J); tp.set(J.x, J.y, J.z); qu.setFromEuler(eu.set(J.rx, J.ry, J.rz)); Gm.compose(tp, qu, one).premultiply(pivot).multiply(pivotI); globeGroup.matrixWorldNeedsUpdate = true;
+    const live = liveEnergy(); if (live > 0) { S.energy = Math.max(S.energy, live); if (S.mode === 'intro') S.milk = 0.34 * smooth(0.45, 1.1, live); } if (S.mode === 'demo') { S.tornAt = t >= T.tear ? T.tear : null; S.tilt.x = S.tilt.y = 0; } else { S.tilt.x = motion.x; S.tilt.y = motion.y; }
+    jolt(t, S.shakes, J); tp.set(J.x, J.y, J.z); if (S.mode !== 'demo') { tp.x += motion.off.x; tp.y += Math.abs(motion.off.y) * 0.5; } qu.setFromEuler(eu.set(J.rx, J.ry, J.rz)); Gm.compose(tp, qu, one).premultiply(pivot).multiply(pivotI); globeGroup.matrixWorldNeedsUpdate = true;
     // пламя: дыхание и редкие вздрагивания
     const n = (a, b) => Math.sin(t * a + b); S.flameI = 1 + 0.07 * n(9.1, 0) * n(5.3, 1) + 0.05 * n(17.7, 2) + 0.08 * Math.max(0, n(1.3, 0.6)) * n(23, 0); flameLean.set(0.10 * n(1.9, 0) + 0.05 * n(6.1, 1), 0.08 * n(2.3, 2)); S.flameLean = flameLean;
   }
@@ -147,6 +159,14 @@ async function boot() {
 
   function storyCamera(t) { const f = cameraAt(t, cam.position, target); const nar = clamp((1.15 - cam.aspect) / 0.6), dC = cam.position.length(); if (nar > 0) { const k = nar * smooth(95, 210, dC); target.lerp(GC, 0.8 * k); cam.position.sub(GC).multiplyScalar(1 + 0.13 * k).add(GC); }
     const z = mods.photos?.adjustCamera?.(t, cam, target) ?? 1; cam.up.set(0, 1, 0); cam.lookAt(target); applyFov(f * z); /* z < 1 на вертикальном экране: фото крупнее */ }
+
+  // взгляд следует за наклоном телефона (или мышью): снаружи обходим шар, внутри чуть поворачиваем голову
+  const basePos = new THREE.Vector3(), baseTgt = new THREE.Vector3(), axR = new THREE.Vector3(), axU = new THREE.Vector3(); let look = 0;
+  function parallax(dt) {
+    basePos.copy(cam.position); baseTgt.copy(target); const out = smooth(78, 120, cam.position.distanceTo(tourB.set(GLOBE.cx, GLOBE.cy, GLOBE.cz))), t = S.t, want = S.mode === 'intro' || S.mode === 'end' ? 1 : S.mode === 'play' ? lerp(0.35, 1, smooth(T.text, T.ticket, t)) : tour ? 0 : 0.5 * (1 - out); look += (want - look) * (1 - Math.exp(-dt * 2.5));
+    const x = S.tilt.x * look, y = S.tilt.y * look; if (Math.abs(x) + Math.abs(y) < 1e-4) return; const L = target.distanceTo(cam.position), nar = Math.min(1, 0.55 + 0.45 * cam.aspect); axR.setFromMatrixColumn(cam.matrixWorld, 0); axU.set(0, 1, 0);
+    const walk = S.mode === 'free' ? 0 : 1; cam.position.addScaledVector(axR, x * walk * lerp(1.3, 34, out)).addScaledVector(axU, y * walk * lerp(0.6, 13, out)); target.addScaledVector(axR, x * L * 0.05 * nar * (1 - out)).addScaledVector(axU, y * L * 0.045 * (1 - out)); cam.lookAt(target); cam.updateMatrixWorld();
+  }
 
   // детерминированный кадр: всё — функция t, снег пересчитывается с нуля при шаге назад
   function renderAt(t) {
@@ -191,13 +211,14 @@ async function boot() {
   let paused = false, last = performance.now(), fps = 60, slow = 0, fast = 0, raised = 0, frames = 0, ms = 16, msWas = 0, was = 1, probe = 0, cap = 0; const demoAuto = DEMO && !params.has('hold'); if (demoAuto) S.t = 0;
   function loop(now) {
     requestAnimationFrame(loop); if (paused || document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; const dt = Math.min(0.1, raw); if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.06;
-    cutUpdate(now); if (warmQueue.length) warmQueue.shift()(); if (S.mode === 'demo') { const t = Math.min(T.total, S.t + (demoAuto && frames++ > 2 ? dt : 0)); S.swirl = swirlAt(t); evaluate(t, dt); stepSnow(Math.round(t * 60)); storyCamera(t); if (t >= T.total) toEnd(); }
+    cutUpdate(now); motion.update(dt); if (warmQueue.length) warmQueue.shift()(); if (S.mode === 'demo') { const t = Math.min(T.total, S.t + (demoAuto && frames++ > 2 ? dt : 0)); S.swirl = swirlAt(t); evaluate(t, dt); stepSnow(Math.round(t * 60)); storyCamera(t); if (t >= T.total) toEnd(); }
     else {
       const t = S.mode === 'intro' ? S.t : S.t + dt; intro += dt; accum += dt; let n = 0; while (accum > 1 / 60 && n < 4) { accum -= 1 / 60; n++; } if (accum > 0.1) accum = 0;
       const ts = S.t; evaluate(t, dt); S.swirl = swirlAt(t); snowClock = S.mode === 'intro' ? 0 : ts; stepSnow(snow.step + n); evaluate(t, dt);
       if (S.mode === 'intro') { evaluateIntro(); } else if (S.mode === 'play') { storyCamera(t); const b = Math.exp(-t * 2.2); if (b > 0.01) { cam.position.x += Math.sin(intro * 0.35) * 5 * b; cam.position.y += Math.sin(intro * 0.5) * 2 * b; } if (t >= T.total) toEnd(); }
       else if (S.mode === 'end' && S.world === 'obs') storyCamera(T.total); // держим последний кадр с приглашением
       else if (tour) { if (!tourUpdate()) freeCam(dt); else applyFov(baseFov); } else freeCam(dt);
+      parallax(dt);
     }
     draw(); if (S.mode === 'intro') S.t = 0; ui.update(S); inv.update(S); audio.update(S);
     // авто-качество: держим плавность на слабых устройствах
@@ -210,6 +231,7 @@ async function boot() {
     evaluate(0, 0); S.time = intro; S.t = (intro % 7000) - 7200; const n = (a, b) => Math.sin(intro * a + b); S.flameI = 1 + 0.07 * n(9.1, 0) * n(5.3, 1) + 0.05 * n(17.7, 2); flameLean.set(0.10 * n(1.9, 0) + 0.05 * n(6.1, 1), 0.08 * n(2.3, 2)); storyCamera(0); cam.position.x += n(0.35, 0) * 5; cam.position.y += n(0.5, 0) * 2; cam.lookAt(target);
   }
   if (demoAuto) { const on = () => { if (S.mode !== 'play') audio.start(S.t); removeEventListener('pointerup', on); }; addEventListener('pointerup', on); } // в ?demo браузер разрешает звук только после касания
+  if (!DEMO && !quality.mobile) ui.shakeHint('Тряхни шар мышью'); else setTimeout(() => { if (motion.needsAsk) ui.shakeHint('Коснись шара, а потом потряси телефон'); }, 700); // телефон без датчиков промолчит
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true; ui.lost(); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   if (DEMO) { canvas.style.transition = 'none'; document.getElementById('boot')?.remove(); } ui.setMode(DEMO ? 'demo' : 'intro'); document.documentElement.classList.add('ready'); setTimeout(() => obsGo?.(), 400); requestAnimationFrame((n) => { last = n; loop(n); });
 }

@@ -6,7 +6,6 @@ import { PHOTO_SLOTS, GLOBE, SILL_Y, FLAME, TANGERINES, CANDLE, BASE, TWIG, clam
 import { cameraAt } from './timeline.js';
 import { detectQuality } from './quality.js';
 import { paintPlaceholders, paintTrim } from './photo-art.js';
-import { initPicker } from './photo-picker.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V3(0, 1, 0), f4 = (x) => Number(x).toFixed(5);
 const params = () => new URLSearchParams(location.search);
@@ -19,7 +18,7 @@ function decode(src) { return new Promise((ok, no) => { const im = new Image(); 
 async function toPhoto(p, max) { // <img> уже учитывает EXIF-поворот; рисуем в canvas нужного размера
   const im = await decode(p.src), w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
   c.width = Math.max(2, Math.round(w * k)); c.height = Math.max(2, Math.round(h * k)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
-  return { texture: toTexture(c), aspect: c.width / c.height, caption: (p.caption || '').trim(), placeholder: false, name: p.name || '', src: p.src };
+  return { texture: toTexture(c), aspect: c.width / c.height, caption: (p.caption || '').trim(), placeholder: false };
 }
 export async function loadPhotos(list, config) {
   const max = detectQuality(params()).name === 'low' ? 1024 : 1400, out = [];
@@ -382,11 +381,9 @@ const X = new THREE.Matrix4().makeBasis(V3(0, 0, 1), V3(1, 0, 0), V3(0, 1, 0)), 
     return { group: g, pic, h: h + 2 * mt, center: pm.localToWorld(V3()) };
   }
 
-  // ---------- сборка всего набора (и пересборка, когда выбрали новые фото) ----------
+  // ---------- сборка всего набора ----------
   let far = null, town = null, sky = null, frame = null, cloths = [], set = [], slotPhoto = [];
-  const trash = (o) => { o.traverse((m) => { if (m.geometry && m.geometry !== sprig) m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); if (m.customDepthMaterial) m.customDepthMaterial.dispose(); if (m.material?.isShaderMaterial) m.material.dispose(); }); o.removeFromParent(); };
-  function rebuild(list) {
-    for (const o of [town, sky?.group, frame?.group]) if (o) trash(o);
+  function assemble(list) {
     set = list; slotPhoto = assign(set); cloths = []; town = new THREE.Group(); const bag = kitbag();
     PHOTO_SLOTS.forEach((slot, i) => {
       const ph = set[slotPhoto[i]]; if (slot.kind === 'frame') { frame = buildFrame(slot, ph); roomScene.add(frame.group); return; } if (slot.kind === 'balloons') { sky = buildSky(slot, i, ph); townScene.add(sky.group); return; }
@@ -398,7 +395,7 @@ const X = new THREE.Matrix4().makeBasis(V3(0, 0, 1), V3(1, 0, 0), V3(0, 1, 0)), 
   function detail(on) { // снаружи шара город размером с ладонь: мелочь и тени полотен не нужны
     if (far === !on) return; far = !on; town.traverse((o) => { if (o.isInstancedMesh && o.material === fir) o.count = on ? o.instanceMatrix.count : Math.ceil(o.instanceMatrix.count / 4); else if (o.material === paint) o.visible = on; }); for (const c of cloths) c.mesh.castShadow = on && c.slot.kind !== 'tower';
   }
-  rebuild(ctx.photos);
+  assemble(ctx.photos);
   // тёплые пятна под баннерами (карта света печётся один раз)
   for (const s of PHOTO_SLOTS) if (!['frame', 'balloons'].includes(s.kind)) kit.addLight(s.pos.x + s.n.x * 3, s.pos.z + s.n.z * 3, 0xffb060, s.kind === 'gate' ? 0.35 : 0.5, 7);
 
@@ -435,9 +432,7 @@ const X = new THREE.Matrix4().makeBasis(V3(0, 0, 1), V3(1, 0, 0), V3(0, 1, 0)), 
     return out.sort((a, b) => a.i - b.i);
   }
 
-  const api = { update, views, adjustCamera, setPhotos(list) { set.forEach((p) => p.texture.dispose()); ctx.photos = list; rebuild(list); }, get photos() { return set; } };
-  if (!ctx.params.has('demo') && (ctx.photos.every((p) => p.placeholder) || ctx.params.has('edit'))) initPicker(ctx, { setPhotos: api.setPhotos, loadPhotos });
-  return api;
+  return { update, views, adjustCamera };
 }
 
 // ---------- узкий экран ----------

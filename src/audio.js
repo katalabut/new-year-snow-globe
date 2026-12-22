@@ -180,7 +180,7 @@ export function createEngine(ac, { t0 = 0, muted = false, cache = {} } = {}) {
 
 // ================= живой звук =================
 export function createAudio() {
-  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return { start() {}, stop() {}, shake() {}, setMuted() {}, update() {} };
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return { unlock() {}, cue() {}, start() {}, stop() {}, shake() {}, setMuted() {}, update() {} };
   let ac = null, eng = null, muted = false, off = null, started = false; const cache = {};
   warm();
   const resume = () => { if (ac && started && !document.hidden && ac.state !== 'running') ac.resume().catch(() => {}); };
@@ -191,6 +191,7 @@ export function createAudio() {
       if (!ac) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* старый Safari */ } ac = new AC({ latencyHint: 'balanced' }); }
       eng?.stop(); started = true; off = null; eng = createEngine(ac, { t0, muted, cache }); resume();
     },
+    unlock() {}, cue() {},
     stop() { eng?.stop(); eng = null; },
     shake(k = 1) { eng?.bump(clamp(k, 0.3, 1)); },
     setMuted(v) { muted = v; eng?.mute(v); },

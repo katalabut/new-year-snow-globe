@@ -1,0 +1,29 @@
+// Крайние случаи свободного режима: встряска и фото вперемешку, прерванная экскурсия, облёт города, низкий зум, приглашение и повтор после встряски. --mobile — касания.
+import puppeteer from 'puppeteer-core'; import { mkdirSync } from 'node:fs'; import { resolve, join } from 'node:path'; import { pathToFileURL } from 'node:url';
+const A = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, ...v] = a.replace(/^--/, '').split('='); return [k, v.length ? v.join('=') : true]; })), out = resolve(A.out || 'shots'); mkdirSync(out, { recursive: true });
+const [w, h] = (A.size || (A.mobile ? '390x844' : '1280x720')).split('x').map(Number);
+const br = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'], protocolTimeout: 600000 });
+const pg = await br.newPage(); await pg.setViewport({ width: w, height: h, deviceScaleFactor: A.mobile ? 3 : 1, isMobile: !!A.mobile, hasTouch: !!A.mobile }); let bad = 0, fails = 0;
+pg.on('console', (m) => { if (['error', 'warn'].includes(m.type())) { bad++; console.log(`[${m.type()}]`, m.text().slice(0, 400)); } }); pg.on('pageerror', (e) => { bad++; console.log('[pageerror]', e.message); });
+await pg.goto(pathToFileURL(resolve(A.html || 'index.html')).href); await pg.waitForFunction('document.documentElement.classList.contains("ready")', { timeout: 120000 });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), st = () => pg.evaluate(() => ({ ...bench.stats(), ui: document.getElementById('ui').dataset.mode, ticket: document.querySelector('.tk')?.classList.contains('on') })), snap = (n) => pg.screenshot({ path: join(out, n + '.png') });
+const press = (a) => pg.evaluate((a) => document.querySelector(`[data-a=${a}]`).click(), a), check = (n, ok, x = '') => { if (!ok) fails++; console.log(ok ? 'да ' : 'НЕТ', n, x); };
+await pg.evaluate(() => { window.__m = 0; let p = null; const f = () => { const c = bench.S.cam.position; if (p && window.__rec) { const d = p.distanceTo(c); const near = Math.hypot(c.x, c.y - 24, c.z) < 120, v = window.__near ? (near ? Math.abs(p.y - c.y) : 0) : d; if (v > window.__m) window.__m = v; } p = c.clone(); requestAnimationFrame(f); }; requestAnimationFrame(f); });
+const rec = async (fn) => { await pg.evaluate(() => { window.__m = 0; window.__rec = true; }); await fn(); return pg.evaluate(() => { window.__rec = false; return +window.__m.toFixed(1); }); };
+const drag = async (dx, dy, n = 30, ms = 16) => { const x = w / 2 - dx / 2, y = h * .42 - dy / 2; await pg.mouse.move(x, y); await pg.mouse.down(); for (let i = 1; i <= n; i++) { await pg.mouse.move(x + dx * i / n, y + dy * i / n); await wait(ms); } await pg.mouse.up(); };
+const end = async () => { await pg.evaluate(() => { document.querySelector('.go').click(); }); await wait(400); await pg.evaluate(() => { bench.S.t = 25.8; }); await pg.waitForFunction('bench.S.mode==="end"', { timeout: 20000 }); await wait(500); };
+await end();
+await press('album'); await wait(150); await press('album'); await wait(9500); let s = await st(); check('двойное нажатие «Наши фото»: экскурсия в городе', s.world === 'town' && s.ui === 'tour' && !s.ticket, `${s.world}/${s.ui}`); await snap('a1-album2');
+await press('shake'); await wait(3600); s = await st(); check('встряска во время экскурсии: мир не меняется', s.world === 'town' && s.ui === 'tour', `${s.world}/${s.ui}`); await snap('a2-shake-in-tour');
+let j = await rec(async () => { await drag(120, 10); await wait(1500); }); s = await st(); check('прерванная экскурсия: без скачка', j < 3.5 && s.ui === 'free', `${j} м, ${s.ui}`);
+await press('invite'); await wait(9500); await pg.waitForFunction('bench.S.mode==="end"', { timeout: 20000 }); s = await st(); check('приглашение: билет на месте', s.ticket && s.world === 'obs'); await snap('a3-invite');
+await press('shake'); await wait(900); await press('album'); await wait(8000); s = await st(); check('встряска, затем фото: экскурсия в городе', s.world === 'town' && s.ui === 'tour', `${s.world}/${s.ui}`); await snap('a4-shake-album');
+j = await rec(async () => { await wait(31000); }); s = await st(); check('экскурсия дошла до конца, без рывков', s.ui === 'free' && j < 6, `${j} м, ${s.ui}`);
+// облёт города на обычной высоте
+await pg.evaluate(() => { const S = bench.S; S.cam.position.set(-2, 20, 44); }); await press('invite'); await pg.waitForFunction('bench.S.mode==="end"', { timeout: 30000 }); await press('shake'); await wait(9000);
+j = await rec(async () => { for (let i = 0; i < 9; i++) await drag(w * .6, 0, 40); }); check('облёт города: наибольший шаг камеры за кадр', j < 6, `${j} м`); await snap('b1-orbit');
+j = await rec(async () => { for (let i = 0; i < 3; i++) await drag(0, -h * .6, 25); }); await snap('b2-low');
+if (!A.mobile) { for (let i = 0; i < 22; i++) { await pg.mouse.wheel({ deltaY: 120 }); await wait(30); } await wait(1500); await snap('b3-out-low'); await pg.evaluate(() => { window.__near = true; }); j = await rec(async () => { for (let i = 0; i < 26; i++) { await pg.mouse.wheel({ deltaY: -120 }); await wait(60); } await wait(1500); }); check('зум внутрь снизу: подъём камеры за кадр у стекла', j < 5, `${j} м`); await snap('b4-in-low'); }
+await press('shake'); await wait(1500); await press('invite'); await wait(4200); await snap('c1-invite-after-shake'); await pg.waitForFunction('bench.S.mode==="end"', { timeout: 30000 }); await snap('c2-end');
+await press('replay'); await wait(120); await snap('c3-cut'); await wait(5300); await snap('c4-replay5s'); s = await st(); check('повтор идёт', s.mode === 'play' && s.world === 'town', `t=${s.t.toFixed(1)}`);
+console.log(`не прошло: ${fails}, сообщений консоли: ${bad}, fps ${s.fps.toFixed(0)}, scale ${s.scale}`); await br.close(); process.exit(fails ? 1 : 0);

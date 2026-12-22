@@ -41,6 +41,7 @@ node tools/edge.mjs                # нажатия в неудобный мом
 node tools/motion.mjs              # датчики телефона; --iphone — с окном согласия, --deny — отказ
 node tools/determinism.mjs         # одинаковые кадры при любом порядке перемотки
 node tools/cold.mjs --play         # первое открытие с пустым кэшем
+node tools/sound.mjs --stems       # громкость, пики и спектрограммы звука; нужен ffmpeg
 ```
 
 `window.bench.seek(t)` рисует кадр момента `t` (0–15 — сюжет, до 27 — приглашение). Устройство кода — в `src/CONTRACT.md`.

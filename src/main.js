@@ -232,7 +232,7 @@ async function boot() {
     evaluate(0, 0); S.time = intro; S.t = (intro % 7000) - 7200; const n = (a, b) => Math.sin(intro * a + b); S.flameI = 1 + 0.07 * n(9.1, 0) * n(5.3, 1) + 0.05 * n(17.7, 2); flameLean.set(0.10 * n(1.9, 0) + 0.05 * n(6.1, 1), 0.08 * n(2.3, 2)); storyCamera(0); cam.position.x += n(0.35, 0) * 5; cam.position.y += n(0.5, 0) * 2; cam.lookAt(target);
   }
   if (demoAuto) { const on = () => { if (S.mode !== 'play') audio.start(S.t); removeEventListener('pointerup', on); }; addEventListener('pointerup', on); } // в ?demo браузер разрешает звук только после касания
-  if (!DEMO && !quality.mobile) ui.shakeHint('Тряхни шар мышью'); else setTimeout(() => { if (motion.needsAsk) ui.shakeHint('Коснись шара, а потом потряси телефон'); }, 700); // телефон без датчиков промолчит
+  if (!DEMO && !quality.mobile) ui.shakeHint('Тряхни шар мышью'); else setTimeout(() => { if (motion.needsAsk) ui.shakeHint('Коснись шара, а потом потряси телефон'); }, 700); // телефон без датчиков промолчит
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true; ui.lost(); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
   if (DEMO) { canvas.style.transition = 'none'; document.getElementById('boot')?.remove(); } ui.setMode(DEMO ? 'demo' : 'intro'); document.documentElement.classList.add('ready'); setTimeout(() => obsGo?.(), 400); requestAnimationFrame((n) => { last = n; loop(n); });
 }

@@ -22,7 +22,7 @@ function clean(b) {
 const photos = [], extra = [];
 if (existsSync(dir)) for (const f of readdirSync(dir).filter((f) => /\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f)).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }))) {
   const tmp = join(mkdtempSync(join(tmpdir(), 'globe-')), 'p.jpg'), src = join(dir, f);
-  try { if (process.platform === 'darwin') execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '84', '-Z', '1400', src, '--out', tmp], { stdio: 'pipe' }); else execFileSync('ffmpeg', ['-y', '-i', src, '-vf', "scale='min(1400,iw)':'min(1400,ih)':force_original_aspect_ratio=decrease", '-q:v', '4', tmp], { stdio: 'pipe' }); } catch (e) { console.warn('Не удалось прочитать фото:', f); continue; }
+  try { if (process.platform === 'darwin') execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '76', '-Z', '1400', src, '--out', tmp], { stdio: 'pipe' }); else execFileSync('ffmpeg', ['-y', '-i', src, '-vf', "scale='min(1400,iw)':'min(1400,ih)':force_original_aspect_ratio=decrease", '-q:v', '4', tmp], { stdio: 'pipe' }); } catch (e) { console.warn('Не удалось прочитать фото:', f); continue; }
   if (photos.length === 7) { extra.push(f); continue; }
   photos.push({ caption: caption(f), src: 'data:image/jpeg;base64,' + clean(readFileSync(tmp)).toString('base64') });
 }

@@ -42,8 +42,8 @@ function falling(t0, t1, S) { // всё, что родилось в (t0, t1]
     out.push({ t: w.t, x: w.x, y: w.y, X: w.x, Y: w.y, d: 1.1, b: 1, c: 0.7, wish: 1, sub: 1 }, shot(w.t + 0.07, w.x, y, g * Math.sin(a) * 0.85 * k, -Math.min(Math.cos(a) * 0.62, y - LOW), asp, 2.9, 0.6, { wish: 1 })); }
   return out.filter((m) => m.t > t0 && m.t <= t1);
 }
-// падающие звёзды, начавшиеся в (t0, t1]: x — −1…1 по экрану, k — яркость 0…1
-export function meteorsBetween(t0, t1, S) { return S.world !== 'obs' || S.mode === 'intro' || S.inside < 0.5 ? [] : falling(t0, t1, S).filter((m) => !m.sub).map((m) => ({ t: m.t, x: clamp((m.x + m.X) / 2, -1, 1), k: clamp(m.b / FULL) })); }
+// падающие звёзды, начавшиеся в (t0, t1]: x — −1…1 по экрану, k — яркость 0…1; звезду от касания озвучивает само касание
+export function meteorsBetween(t0, t1, S) { return S.world !== 'obs' || S.mode === 'intro' || S.inside < 0.5 ? [] : falling(t0, t1, S).filter((m) => !m.sub && !m.wish).map((m) => ({ t: m.t, x: clamp((m.x + m.X) / 2, -1, 1), k: clamp(m.b / FULL) })); }
 
 const quads = (cap, sizes) => { const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2), a = {}; g.index = q.index; g.setAttribute('position', q.attributes.position); for (const [k, n] of Object.entries(sizes)) { a[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n); a[k].setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a[k]); } return { g, a }; };
 

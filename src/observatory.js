@@ -6,6 +6,8 @@ import { rng, hash, smooth, clamp, lerp } from './layout.js';
 import { buildTerrain } from './terrain.js';
 import { cameraAt, T } from './timeline.js';
 import { ADD } from './kit.js';
+import { createSky } from './obs-sky.js';
+export { meteorsBetween } from './obs-sky.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), TAU = Math.PI * 2;
 const DECK_Y = 20.5, PLAT_Y = 25; // смотровая площадка и плато
@@ -80,7 +82,7 @@ function stone(w, h, d, R, j = 0.12) {
 const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 
 export function create(ctx) {
-  const { kit, obsScene: scene, quality, config } = ctx, det = quality.detail, U = kit.U, R = rng(1907);
+  const { kit, obsScene: scene, quality } = ctx, det = quality.detail, U = kit.U, R = rng(1907);
   const root = new THREE.Group(); scene.add(root);
 
   // ---------- карта высот для тёплого света: в ядре свет фонарей гаснет выше y=4, а здесь гора — считаем от поверхности ----------
@@ -104,7 +106,6 @@ export function create(ctx) {
   // ---------- камера эпилога: по ней размечаем небо в долях экрана (nx, ny ∈ −1..1), D — глубина ----------
   const CAM = { p: V(), t: V(), f: V(), r: V(), u: V(), th: 0 }; CAM.th = Math.tan(cameraAt(25.2, CAM.p, CAM.t) * Math.PI / 360); CAM.f.subVectors(CAM.t, CAM.p).normalize(); CAM.r.crossVectors(CAM.f, V(0, 1, 0)).normalize(); CAM.u.crossVectors(CAM.r, CAM.f);
   const tanV = (asp) => Math.max(CAM.th, Math.min(CAM.th * 16 / 9 * 0.58 / asp, 0.95)); // как applyFov в ядре
-  function place(nx, ny, asp, D, out = V()) { const th = tanV(asp); return out.copy(CAM.p).addScaledVector(CAM.f, D).addScaledVector(CAM.r, nx * th * asp * D).addScaledVector(CAM.u, ny * th * D); }
 
   // ---------- земля ----------
   const rockC = (x, z) => mix(0x565c6a, 0x8d8a88, noise(x * 0.35, z * 0.35)).multiplyScalar(0.8 + 0.4 * noise(x * 1.3, z * 1.3));
@@ -116,7 +117,7 @@ export function create(ctx) {
   building(); deck(); paths(); village(); forest(); rocks();
   // всё неподвижное — по одному мешу на материал
   for (const m of B.build(root)) { if (m.material === M.snow || m.material === M.metal || m.material === M.plain) { m.castShadow = false; m.userData.snowy = m.material !== M.metal; } if (m.material === M.glow || m.material.map) m.receiveShadow = false; }
-  const dome = bigDome(), couple = people(), steam = makeSteam(), car = makeCar(), text = starText(), sky = skyLines();
+  const dome = bigDome(), couple = people(), steam = makeSteam(), car = makeCar(), sky = createSky({ ctx, root, CAM, tanV, ground: H, roof: (x) => [30.9, building.zf(x)] });
   root.add(halosAt(halos));
 
   // ореолы ядра сдвигаются к камере и вблизи «уезжают» от лампы; сдвигаем строго вдоль луча
@@ -421,95 +422,17 @@ export function create(ctx) {
     return { update(t) { const u = (((t + 5.5) / L) % 1 + 1) % 1; ROAD.c.getPointAt(u, p); ROAD.c.getTangentAt(u, t2); g.position.copy(p); g.position.y += 0.02; g.rotation.set(0, Math.atan2(t2.x, t2.z), 0); g.rotateX(-Math.asin(clamp(t2.y, -1, 1))); g.visible = u > 0.02 && u < 0.985; } };
   }
 
-  // ==================== приглашение из звёзд ====================
-  function starText() {
-    const lines0 = (config.invite?.stars?.length ? config.invite.stars : ['Приглашаю тебя', 'на свидание', 'под звёздами']).map(String), FONT = 'Georgia, "Times New Roman", serif', EM = 96, LH = 1.3;
-    const mc = document.createElement('canvas').getContext('2d'); mc.font = `${EM}px ${FONT}`; const width = (s) => mc.measureText(s).width / EM + s.length * 0.012;
-    const wrap = (k) => { const w = lines0.join(' ').split(/\s+/), W = w.map(width), n = w.length; if (k > n) return null; let best = null; const go = (i, left, acc) => { if (left === 1) { const l = [...acc, w.slice(i).join(' ')], m = Math.max(...l.map(width)); if (!best || m < best.m) best = { l, m }; return; } for (let j = i + 1; j <= n - left + 1; j++) go(j, left - 1, [...acc, w.slice(i, j).join(' ')]); }; if (n > 14) return null; go(0, k, []); return best.l; };
-    const M0 = { w: Math.max(...lines0.map(width)), h: (lines0.length - 1) * LH + 0.95 };
-    // подбираем раскладку строк, дающую самый крупный кегль в отведённом окне
-    function layout(asp) {
-      const narrow = asp < 1, D = narrow ? 58 : 70, th = tanV(asp), box = narrow ? { x: 0, y0: 0.13, y1: 0.78, w: 0.86 } : { x: 0, y0: 0.215, y1: 0.84, w: Math.min(0.62, 1.12 / asp) }, W = 2 * box.w * th * asp * D, Hh = (box.y1 - box.y0) * th * D; let best = { l: lines0, f: Math.min(W / M0.w, Hh / M0.h) };
-      if (narrow) for (let k = 2; k <= 6; k++) { const l = wrap(k); if (!l) continue; const f = Math.min(W / Math.max(...l.map(width)), Hh / ((l.length - 1) * LH + 0.95)); if (f > best.f * 1.1) best = { l, f }; }
-      const h = ((best.l.length - 1) * LH + 0.95) * best.f / (th * D); const yc = narrow ? box.y0 + h / 2 + (box.y1 - box.y0 - h) * 0.35 : (box.y0 + box.y1) / 2; return { ...best, D, asp, box, yc, h };
-    }
-    const cap = Math.round(6400 * det), geo = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2); geo.index = q.index; geo.setAttribute('position', q.attributes.position); const aS = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3), aE = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4), aR = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); geo.setAttribute('aS', aS); geo.setAttribute('aE', aE); geo.setAttribute('aR', aR);
-    const u = { uTime: U.uTime, uT: { value: 0 }, uFade: { value: 1 }, uPx: { value: 0.001 }, uK: { value: 1 }, uO: { value: V() }, uR: { value: CAM.r }, uU: { value: CAM.u } };
-    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, ...ADD, vertexShader: `attribute vec3 aS; attribute vec4 aE,aR; uniform vec3 uO,uR,uU; uniform float uT,uTime,uPx,uK; varying vec2 q; varying vec3 c; varying float vk;
-      void main(){ float k=clamp((uT-aR.x)/1.25,0.,1.), e=k*k*(3.-2.*k), e2=1.-pow(1.-k,2.6); vec3 E=uO+(uR*aE.x+uU*aE.y)*uK; vec3 p=vec3(mix(aS.x,E.x,e),mix(aS.y,E.y,e2),mix(aS.z,E.z,e));
-        float w=(1.-e)*k*4.*(.35+.65*aR.y); float an=(1.-e)*(1.4+aR.y); vec2 d=vec2(cos(an+aR.y*40.),sin(an+aR.y*40.)); p.xz+=d*w*1.7; p.y+=sin(aR.y*50.+k*7.)*w*.5;
-        float tw=1.+.32*sin(uTime*(1.3+2.6*aR.y)+aR.y*90.)*step(.0,k); float land=(uT-aR.x)-1.2; float fl=1.+1.1*step(0.,land)*exp(-land*4.5);
-        vk=aR.z; float s=aE.w*(aR.z>.5?3.4:1.)*mix(.75,1.,e); vec4 v=modelViewMatrix*vec4(p,1.); float px=-v.z*uPx, s2=max(s,px*1.15); c=mix(vec3(1.,.93,.80),vec3(1.,.72,.36),aR.w)*tw*fl*smoothstep(0.,.10,k)*mix(.7,1.,e)*(s*s)/(s2*s2); q=position.xy; v.xy+=position.xy*s2; gl_Position=projectionMatrix*v; if(k<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
-      fragmentShader: `varying vec2 q; varying vec3 c; varying float vk; uniform float uFade; void main(){ float r=dot(q,q); if(r>1.) discard; float a; if(vk>.5){ a=exp(-r*70.)*1.6+exp(-r*12.)*.16*(1.-r); vec2 b=abs(q); a+=(exp(-b.x*34.)*exp(-b.y*5.)+exp(-b.y*34.)*exp(-b.x*5.))*.55*(1.-r); } else { a=(1.-r); a=a*a*.9; } gl_FragColor=vec4(c*a*uFade*2.05,0.); }` });
-    const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.renderOrder = 22; root.add(mesh);
-    // мягкое сияние под буквами: держит читаемость поверх Млечного Пути
-    const gc = document.createElement('canvas'), tx = new THREE.CanvasTexture(gc); tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; const gu = { t: { value: tx }, uT: u.uT, uFade: u.uFade };
-    const gm = new THREE.ShaderMaterial({ uniforms: gu, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `varying vec2 u; uniform sampler2D t; uniform float uT,uFade; void main(){ vec4 x=texture2D(t,u); float k=smoothstep(0.,.9,uT-1.15-u.x*.75)*uFade; gl_FragColor=vec4((vec3(1.,.70,.36)*x.r*.23+vec3(1.,.62,.30)*x.g*.05)*k,(x.g*.40+x.r*.24)*k); }` });
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), gm); glow.frustumCulled = false; glow.renderOrder = 21; root.add(glow); const cache = {}; let cur = 0;
-    function build(asp) {
-      const L = layout(asp), key = L.l.join('|'), W = Math.max(...L.l.map(width)), PAD = 0.7, TW = W + 2 * PAD, TH = (L.l.length - 1) * LH + 1 + 2 * PAD;
-      if (!cache[key]) {
-        const px = 72, cw = Math.ceil(TW * px), ch = Math.ceil(TH * px), c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true });
-        const draw = (g2, k, dx = 0) => { g2.font = `${px * k}px ${FONT}`; g2.textBaseline = 'alphabetic'; g2.textAlign = 'center'; g2.lineJoin = 'round'; L.l.forEach((s, i) => { const x = cw * k / 2 + dx, y = (PAD + 0.76 + i * LH) * px * k; g2.lineWidth = px * k * 0.022; g2.strokeText(s, x, y); g2.fillText(s, x, y); }); };
-        g.fillStyle = g.strokeStyle = '#fff'; draw(g, 1); const d = g.getImageData(0, 0, cw, ch).data, on = (x, y) => x >= 0 && y >= 0 && x < cw && y < ch && d[((y | 0) * cw + (x | 0)) * 4 + 3] > 110;
-        // звёзды: сперва по контуру букв, затем по заливке; равномерно, без слипания
-        const r = rng(424), pts = [], cell = 2, grid2 = new Map(), far = (x, y, md) => { const i = Math.floor(x / cell), j = Math.floor(y / cell), n = Math.ceil(md / cell); for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) { const p = grid2.get((i + a) * 4096 + j + b); if (p && (p[0] - x) ** 2 + (p[1] - y) ** 2 < md * md) return false; } return true; }, put = (x, y, e) => { grid2.set(Math.floor(x / cell) * 4096 + Math.floor(y / cell), [x, y]); pts.push([x, y, e]); };
-        const sp = px * (det < 0.7 ? 0.034 : 0.028); const edge = [], fill = []; for (let y = 1; y < ch - 1; y++) for (let x = 1; x < cw - 1; x++) if (on(x, y)) (on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1) ? fill : edge).push([x + 0.5, y + 0.5]);
-        const shuf = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }; for (const [x, y] of shuf(edge)) if (pts.length < cap && far(x, y, sp * (0.9 + 0.9 * r()))) put(x, y, 1); for (const [x, y] of shuf(fill)) if (pts.length < cap && far(x, y, sp * 1.25)) put(x, y, 0);
-        // холст сияния: R — узкий ореол, G — широкий; тень вместо filter (работает и в Safari)
-        const k = Math.min(1, 1000 / cw), o = document.createElement('canvas'); o.width = Math.ceil(cw * k); o.height = Math.ceil(ch * k); const g2 = o.getContext('2d'); g2.fillStyle = '#000'; g2.fillRect(0, 0, o.width, o.height); g2.globalCompositeOperation = 'lighter'; for (const [col, b, n] of [['#f00', 0.03, 2], ['#0f0', 0.42, 2]]) for (let i = 0; i < n; i++) { g2.save(); g2.shadowColor = col; g2.shadowBlur = b * px * k * 2; g2.shadowOffsetX = o.width * 2; g2.fillStyle = g2.strokeStyle = '#000'; draw(g2, k, -o.width * 2); g2.restore(); }
-        cache[key] = { cw, ch, px, pts, cv: o };
-      }
-      const C = cache[key], r = rng(8128), n = C.pts.length, order = C.cw; place(0, L.yc, asp, L.D, u.uO.value); u.uK.value = L.f;
-      C.pts.forEach(([x, y, e], i) => { const X = (x - C.cw / 2) / C.px, Y = -(y - C.ch / 2) / C.px, big = r() < 0.022, a = r() * TAU, d = 12 + Math.sqrt(r()) * 34, sx = Math.cos(a) * d, sz = -8 + Math.sin(a) * d * 0.75; aS.setXYZ(i, sx, Math.max(6, obsHeight(sx, sz)) + r() * 3, sz); aE.setXYZW(i, X, Y, 0, (big ? 0.36 : 0.105 + 0.2 * Math.pow(r(), 2.2) + (e ? 0 : 0.03))); aR.setXYZW(i, 0.05 + 0.62 * (x / order) + 0.12 * r(), r(), big ? 1 : 0, r() < 0.55 ? r() * 0.45 : 0.45 + 0.55 * r()); });
-      geo.instanceCount = n; aS.needsUpdate = aE.needsUpdate = aR.needsUpdate = true; gc.width = C.cv.width; gc.height = C.cv.height; gc.getContext('2d').drawImage(C.cv, 0, 0); tx.dispose(); tx.needsUpdate = true;
-      glow.matrixAutoUpdate = false; glow.matrix.makeBasis(CAM.r.clone().multiplyScalar(TW * L.f), CAM.u.clone().multiplyScalar(TH * L.f), CAM.f.clone().negate()).setPosition(u.uO.value.clone().addScaledVector(CAM.f, 0.4)); glow.matrixWorldNeedsUpdate = true; text.L = L;
-    }
-    const text = { L: null, update(t, fade, asp, px) { if (Math.abs(asp - cur) > 0.004) { cur = asp; build(asp); } u.uT.value = t - T.text; u.uFade.value = fade; u.uPx.value = px; mesh.visible = glow.visible = fade > 0.003 && t > T.text; }, get cur() { return cur; } };
-    return text;
-  }
-
-  // ==================== созвездия и падающие звёзды: один меш отрезков ====================
-  function skyLines() {
-    // рисунки созвездий: точки [x,y,яркость] и рёбра
-    const DIP = { p: [[-1.5, 0.35, 1], [-0.95, 0.5, 0.9], [-0.5, 0.32, 0.9], [0, 0.12, 0.7], [0.1, -0.38, 0.9], [0.78, -0.48, 1], [0.86, 0.12, 1.1]], e: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 3]] }, CAS = { p: [[-1, 0.35, 0.9], [-0.5, -0.3, 1.1], [0, 0.12, 1], [0.45, -0.42, 1.1], [1, 0.2, 0.8]], e: [[0, 1], [1, 2], [2, 3], [3, 4]] }, ORI = { p: [[-0.55, 0.95, 1.2], [0.45, 0.85, 0.9], [-0.2, 0.05, 0.9], [0, 0.0, 1], [0.2, -0.06, 0.9], [-0.42, -0.85, 0.9], [0.6, -0.95, 1.25], [0, 1.3, 0.6]], e: [[0, 2], [1, 4], [2, 3], [3, 4], [2, 5], [4, 6], [0, 7], [1, 7]] }, LYR = { p: [[0, 0.7, 1.3], [0.28, 0.32, 0.6], [-0.1, 0.22, 0.7], [0.35, -0.5, 0.8], [0.02, -0.62, 0.8]], e: [[0, 1], [0, 2], [1, 2], [1, 3], [2, 4], [3, 4]] };
-    const cap = 80, NM = 3, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2); g.index = q.index; g.setAttribute('position', q.attributes.position); const mk = (n) => new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n), aA = mk(3), aB = mk(3), aC = mk(4); aA.setUsage(THREE.DynamicDrawUsage); aB.setUsage(THREE.DynamicDrawUsage); aC.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aA', aA); g.setAttribute('aB', aB); g.setAttribute('aC', aC);
-    const u = { uTime: U.uTime, uT: { value: 0 }, uFade: { value: 1 }, uPx: { value: 0.001 } };
-    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...ADD, vertexShader: `attribute vec3 aA,aB; attribute vec4 aC; uniform float uT,uTime,uPx,uFade; varying vec2 q; varying vec2 k; varying float b;
-      void main(){ q=position.xy; k=vec2(aC.x,0.); vec4 A=modelViewMatrix*vec4(aA,1.), B=modelViewMatrix*vec4(aB,1.); vec4 v;
-        if(aC.x<.5){ float gr=clamp((uT-aC.z)/.45,0.,1.); vec2 d=normalize(B.xy/-B.z-A.xy/-A.z+vec2(1e-6)); vec4 E=mix(A,B,gr); v=mix(A,E,q.x*.5+.5); float w=max(aC.w,1.0*uPx*-v.z); v.xy+=vec2(-d.y,d.x)*q.y*w; b=aC.y*uFade*step(.001,gr)*min(1.,aC.w/w*1.4); }
-        else if(aC.x<1.5){ float on=smoothstep(0.,.35,uT-aC.z); float tw=1.+.25*sin(uTime*(1.1+fract(aC.z*7.3)*2.)+aC.z*40.); v=A; v.xy+=q*aC.w*(.6+.4*on); b=aC.y*on*tw*uFade; }
-        else { vec2 d=normalize(B.xy/-B.z-A.xy/-A.z+vec2(1e-6)); v=mix(A,B,q.x*.5+.5); float w=max(aC.w,1.6*uPx*-v.z); v.xy+=vec2(-d.y,d.x)*q.y*w+d*step(0.,q.x)*w; k.y=length(B.xyz-A.xyz)/w; b=aC.y; }
-        gl_Position=projectionMatrix*v; if(b<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
-      fragmentShader: `varying vec2 q; varying vec2 k; varying float b; void main(){ vec3 c; float a; if(k.x<.5){ a=(1.-q.y*q.y)*(.55+.45*smoothstep(1.,.75,abs(q.x))); c=vec3(1.,.80,.50); } else if(k.x<1.5){ float r=dot(q,q); if(r>1.) discard; vec2 p=abs(q); a=exp(-r*60.)*1.8+exp(-r*9.)*.13*(1.-r)+(exp(-p.x*38.)*exp(-p.y*5.)+exp(-p.y*38.)*exp(-p.x*5.))*.5*(1.-r); c=vec3(1.,.90,.72); }
-        else { float x=clamp(q.x*.5+.5,0.,1.); float y=max(0.,1.-abs(q.y)); a=pow(x,2.6)*pow(y,mix(3.,1.2,x))*.8; float h=(1.-x)*k.y*.5; a+=exp(-(h*h+q.y*q.y)*3.2)*2.2; c=mix(vec3(.55,.70,1.),vec3(1.,.95,.85),x); } gl_FragColor=vec4(c*a*b,0.); }` });
-    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 21; root.add(mesh); let cur = 0, base = 0;
-    function build(asp) { // [фигура, x, y (доли экрана), размер (доля высоты), наклон, задержка]
-      const nar = asp < 1, set = nar ? [[CAS, -0.42, 0.86, 0.085, 0.25, 2.3], [LYR, 0.62, 0.88, 0.07, -0.2, 2.6]] : [[DIP, -0.7, 0.62, 0.17, 0.22, 2.1], [CAS, 0.68, 0.66, 0.15, -0.18, 2.35], [ORI, -0.8, 0.12, 0.12, 0.2, 2.6], [LYR, 0.86, 0.22, 0.11, 0.1, 2.75]]; let i = NM; const D = nar ? 58 : 70, th = tanV(asp);
-      for (const [f, cx, cy, s, rot, dl] of set) { const W = f.p.map(([x, y]) => { const X = (x * Math.cos(rot) - y * Math.sin(rot)) * s, Y = (x * Math.sin(rot) + y * Math.cos(rot)) * s, d = place(cx + X / asp, cy + Y, asp, 1).sub(CAM.p); let L = D; const c = CAM.p.clone().sub(V(0, 24, 0)), len = d.length(); d.normalize(); const bb = c.dot(d), cc = c.lengthSq() - 66 * 66; L = Math.min(L * len, -bb + Math.sqrt(Math.max(0, bb * bb - cc))); return CAM.p.clone().addScaledVector(d, L); });
-        const pull = (a, b, k) => a.clone().lerp(b, clamp(k / a.distanceTo(b), 0, 0.4)); f.e.forEach(([a, b], n) => { const A = pull(W[a], W[b], 0.7), Bq = pull(W[b], W[a], 0.7); aA.setXYZ(i, A.x, A.y, A.z); aB.setXYZ(i, Bq.x, Bq.y, Bq.z); aC.setXYZW(i, 0, 0.34, dl + n * 0.09, 0.055); i++; }); f.p.forEach((p, n) => { aA.setXYZ(i, W[n].x, W[n].y, W[n].z); aB.setXYZ(i, W[n].x, W[n].y, W[n].z); aC.setXYZW(i, 1, 1.25 * p[2], dl + n * 0.07, 1.25 * (0.7 + 0.4 * p[2])); i++; }); }
-      base = i; g.instanceCount = i;
-    }
-    // падающие звёзды сюжета + редкие, псевдослучайные — в свободном режиме. [t0, x0,y0, x1,y1 (экран), длительность]
-    const MET = [[21.15, -0.1, 0.93, -0.62, 0.52, 0.85], [24.55, 0.5, 0.44, 0.97, 0.04, 0.8], [26.15, -0.55, 0.96, -0.95, 0.6, 0.7]], METN = [[20.95, 0.5, 0.92, -0.75, 0.3, 0.9], [24.55, 0.42, 0.99, -0.12, 0.81, 0.7], [1e6, 0, 0, 0, 0, 1]], a = V(), b = V();
-    function meteor(i, t, asp) {
-      let q = (asp < 1 ? METN : MET)[i]; if (t > 30) { const P = 13 + i * 5.7, n = Math.floor((t + i * 4.1) / P), h = (k) => hash(n * 3.7 + i * 17.3 + k); const x = lerp(-0.7, 0.7, h(1)), s = x > 0 ? 1 : -1; q = [n * P - i * 4.1 + 1 + h(2) * (P - 3), x, 0.85 + 0.12 * h(3), x + s * (0.3 + 0.3 * h(4)), 0.35 + 0.2 * h(5), 0.75]; }
-      const k = (t - q[0]) / q[5]; if (k <= 0 || k >= 1.35) { aC.setXYZW(i, 2, 0, 0, 0); return; } const nar = asp < 1 ? 0.85 : 1, hd = smooth(0, 1, Math.min(1, k)) * 0.6 + Math.min(1, k) * 0.4, tl = Math.max(0, k - 0.42) * 0.95, P = (f, o) => place(lerp(q[1], q[3], f) * nar, lerp(q[2], q[4], f), asp, 60, o); P(Math.min(tl, hd - 0.01), a); P(hd, b); aA.setXYZ(i, a.x, a.y, a.z); aB.setXYZ(i, b.x, b.y, b.z); aC.setXYZW(i, 2, 1.5 * smooth(0, 0.12, k) * (1 - smooth(0.75, 1.35, k)), 0, 0.14);
-    }
-    return { update(t, fade, asp, px) { if (Math.abs(asp - cur) > 0.004) { cur = asp; build(asp); } for (let i = 0; i < NM; i++) meteor(i, t, asp); aA.needsUpdate = aB.needsUpdate = aC.needsUpdate = true; u.uT.value = t - T.text; u.uFade.value = fade; u.uPx.value = px; } };
-  }
-
   // ==================== кадр ====================
   let freeAt = null, hold = 6, dofOff = false;
   return {
-    get textLayout() { return text.L; }, couple,
+    get textLayout() { return sky.layout; }, couple,
     update(S) {
       // звёзды держатся весь эпилог и режим 'end'; в свободном режиме гаснут через ~6 с
       if (S.mode !== 'free') { freeAt = null; hold = 6; } else if (S.world !== 'obs') { freeAt = null; hold = 14; } else if (freeAt === null) freeAt = S.t; const fade = S.mode === 'free' ? 1 - smooth(hold, hold + 3, S.t - freeAt) : 1;
       // весь финальный кадр резкий: и пара в 12 м, и звёзды в 70 м (размытие здесь всё равно < 1 px — переключение не видно)
       if (S.world === 'obs' && S.inside > 0.999) { S.noDof = true; dofOff = true; } else if (dofOff) { S.noDof = false; dofOff = false; }
-      if (S.world !== 'obs') return; const t = S.t, asp = S.cam.aspect, px = 2 * Math.tan(S.cam.fov * Math.PI / 360) / Math.max(1, ctx.pipe.size[1]);
-      dome.update(t); couple.update(t); car.update(t); text.update(t, fade, asp, px); sky.update(t, fade, asp, px);
+      if (S.world !== 'obs') { sky.idle(); return; } const t = S.t;
+      dome.update(t); couple.update(t); car.update(t); sky.update(S, fade);
     },
   };
 }

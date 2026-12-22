@@ -151,7 +151,7 @@ async function boot() {
     const su = snow.mat.uniforms; su.uFwP.value = pipe.fwP; su.uFwC.value = pipe.fwC; su.uWorldH.value = S.world === 'obs' ? 1 : 0; su.tH.value = (S.world === 'town' ? hTown : hObs).tex; su.uTree.value.set(L.TREE.x, 12, L.TREE.z, S.world === 'town' ? S.treeLit * 1.1 : 0); su.uDim.value = lerp(1, 0.8, inside);
     const fs = S.fw.sum; globeGlow.color.setRGB(1 * 0.5 + fs.r * 0.9, 0.72 * 0.5 + fs.g * 0.9, 0.42 * 0.5 + fs.b * 0.9); globeGlow.intensity = 90;
     cam.getWorldDirection(fwd); const focusT = Math.max(4, target.clone().sub(cam.position).dot(fwd)); const focus = lerp(tour ? clamp(focusT, 30, 400) : Math.max(30, d - lerp(6, 18, smooth(150, 290, d))), clamp(focusT, 9, 48), inside), apOut = 2.6 * Math.pow(clamp(focus / 250, 0.12, 1.2), 1.5);
-    pipe.render({ cam, inScene: sc, roomScene, snow, globeMatrix: Gm, time: S.t, milk: S.milk, energy: S.energy, swirl: S.swirl || 0, world: S.world === 'obs' ? 1 : 0, flameI: S.flameI, flameLean, focus, aperture: S.noDof ? 0 : lerp(apOut, 0.085, smooth(0, 0.85, inside)) * (cam.aspect < 1 ? 0.55 : 1), exposure: lerp(1.0, 1.12, inside), bloom: 0.15, fade: S.fade ?? 1 });
+    pipe.render({ cam, inScene: sc, roomScene, snow, globeMatrix: Gm, time: S.t, milk: S.milk, energy: S.energy, swirl: S.swirl || 0, world: S.world === 'obs' ? 1 : 0, clear: S.world === 'obs' ? smooth(T.text - 0.6, T.text + 2.6, S.t) : 0, flameI: S.flameI, flameLean, focus, aperture: S.noDof ? 0 : lerp(apOut, 0.085, smooth(0, 0.85, inside)) * (cam.aspect < 1 ? 0.55 : 1), exposure: lerp(1.0, 1.12, inside), bloom: 0.15, fade: S.fade ?? 1 });
     S.calls = renderer.info.render.calls; S.tris = renderer.info.render.triangles; renderer.info.reset();
   }
   const GC = new THREE.Vector3(0, 2, 0);
@@ -182,7 +182,7 @@ async function boot() {
     const a = []; for (const s of list) s.traverse((o) => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) { a.push([o, o.layers.mask, o.frustumCulled]); o.layers.mask = 0; } });
     return Array.from({ length: Math.ceil(a.length / n) }, (_, i) => () => { if (i) for (const [o, , f] of a.slice((i - 1) * n, i * n)) o.frustumCulled = f; for (const [o, m] of a.slice(i * n, (i + 1) * n)) { o.layers.mask = m; o.frustumCulled = false; } if (i === Math.ceil(a.length / n) - 1) for (const [o, , f] of a.slice(i * n)) setTimeout(() => { o.frustumCulled = f; }); relight(); });
   }
-  let obsGo = null, warmQueue = []; function warm(t) { const m = S.mode, t0 = S.t; S.mode = 'demo'; evaluate(t, 0); storyCamera(t); draw(); S.mode = m; S.t = t0; } // скрытый кадр: чтобы в сюжете ничего не собиралось на ходу
+  let obsGo = null, warmQueue = []; function warm(t) { const { mode, t: t0, tornAt } = S, { x, y } = S.tilt; S.mode = 'demo'; evaluate(t, 0); storyCamera(t); draw(); Object.assign(S, { mode, t: t0, tornAt }); S.tilt.x = x; S.tilt.y = y; } // скрытый кадр: чтобы в сюжете ничего не собиралось на ходу
 
   resize(); evaluate(0, 0); storyCamera(0); for (const m of Object.values(mods)) m.update?.(S);
   // Шейдеры при первом открытии собираются долго. Город и комнату собираем параллельно под заставкой, обсерваторию — в фоне, пока открыт экран «Начать».
@@ -209,9 +209,10 @@ async function boot() {
 
   // ---------- живой цикл ----------
   let paused = false, last = performance.now(), fps = 60, slow = 0, fast = 0, raised = 0, frames = 0, ms = 16, msWas = 0, was = 1, probe = 0, cap = 0; const demoAuto = DEMO && !params.has('hold'); if (demoAuto) S.t = 0;
+  const DEMO_CUES = [[T.tear, 'tear'], [T.tear + 0.62, 'reveal']]; // в ?demo билет рвётся сам, его колбэки молчат
   function loop(now) {
     requestAnimationFrame(loop); if (paused || document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; const dt = Math.min(0.1, raw); if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.06;
-    cutUpdate(now); motion.update(dt); if (warmQueue.length) warmQueue.shift()(); if (S.mode === 'demo') { const t = Math.min(T.total, S.t + (demoAuto && frames++ > 2 ? dt : 0)); S.swirl = swirlAt(t); evaluate(t, dt); stepSnow(Math.round(t * 60)); storyCamera(t); if (t >= T.total) toEnd(); }
+    cutUpdate(now); motion.update(dt); if (warmQueue.length) warmQueue.shift()(); if (S.mode === 'demo') { const t = Math.min(T.total, S.t + (demoAuto && frames++ > 2 ? dt : 0)); for (const [at, name] of DEMO_CUES) if (S.t < at && t >= at) audio.cue(name); S.swirl = swirlAt(t); evaluate(t, dt); stepSnow(Math.round(t * 60)); storyCamera(t); if (t >= T.total) toEnd(); }
     else {
       const t = S.mode === 'intro' ? S.t : S.t + dt; intro += dt; accum += dt; let n = 0; while (accum > 1 / 60 && n < 4) { accum -= 1 / 60; n++; } if (accum > 0.1) accum = 0;
       const ts = S.t; evaluate(t, dt); S.swirl = swirlAt(t); snowClock = S.mode === 'intro' ? 0 : ts; stepSnow(snow.step + n); evaluate(t, dt);

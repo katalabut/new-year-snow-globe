@@ -10,7 +10,7 @@ const f1 = (x) => Number(x).toFixed(4);
 
 const GLASS = (Q) => `${HEAD}
 uniform sampler2D tRoom,tRoomD,tIn,tInD; uniform samplerCube tEnv; uniform mat4 uInvVP,uVP,uInInvP,uRoomInvP; uniform vec3 uCam; uniform mat3 uGR; uniform vec3 uGt;
-uniform float uBend,uInside,uTime,uMilk,uRefl,uSwirl,uPx,uWorld,uSkyGlow,uPassage; uniform vec3 uFlame; uniform float uFlameI; uniform vec2 uFlameLean; uniform vec4 uFwP[4]; uniform vec3 uFwC[4]; uniform vec3 uMilkCol;
+uniform float uBend,uInside,uTime,uMilk,uRefl,uSwirl,uPx,uWorld,uSkyGlow,uPassage,uSkyT; uniform mat3 uSkyR; uniform vec3 uSkyP; uniform vec3 uFlame; uniform float uFlameI; uniform vec2 uFlameLean; uniform vec4 uFwP[4]; uniform vec3 uFwC[4]; uniform vec3 uMilkCol;
 ${NOISE}
 const vec3 C=vec3(0.,${f1(GLOBE.cy)},0.); const float RO=${f1(GLOBE.ro)}, RI=${f1(GLOBE.ri)};
 float vdist(sampler2D t, mat4 invP, vec2 uv){ float z=textureLod(t,uv,0.).r; vec4 v=invP*vec4(uv*2.-1.,z*2.-1.,1.); return z>=1.?1e5:length(v.xyz/v.w); }
@@ -23,14 +23,16 @@ vec3 env(vec3 p, vec3 d, float lod){ vec3 pw=uGR*p+uGt, dw=normalize(uGR*d); vec
 // мягкий блик окна из глубины комнаты: четыре стекла с переплётом, на шаре он изгибается вместе с поверхностью
 vec3 panes(vec3 d){ const vec3 f=normalize(vec3(-.62,.50,.60)); vec3 u=normalize(cross(vec3(0.,1.,0.),f)), v=cross(f,u); float z=dot(d,f); if(z<.2) return vec3(0.); vec2 p=vec2(dot(d,u),dot(d,v))/z; vec2 a=abs(p/vec2(.30,.40)); float w=smoothstep(1.,.90,a.x)*smoothstep(1.,.92,a.y)*smoothstep(.045,.10,a.x)*smoothstep(.035,.08,a.y); return vec3(.62,.80,1.10)*w*(.75+.5*p.y); }
 float fres(float c, float f0){ return f0+(1.-f0)*pow(clamp(1.-c,0.,1.),5.); }
-// ночное небо внутри шара: синяя глубина, звёзды, тёплая дымка у горизонта; в мире обсерватории — Млечный Путь
-vec3 nightSky(vec3 d){
-  float h=clamp(d.y,-.2,1.); vec3 c=mix(vec3(.022,.056,.128),vec3(.0035,.0095,.034),smoothstep(-.02,.8,h)); c+=vec3(.050,.028,.013)*uSkyGlow*exp(-max(h,0.)*11.);
-  if(uWorld>.001){ vec3 ax=normalize(vec3(.62,.42,.30)); float b=dot(d,ax)+.05*sin(d.x*5.); float band=exp(-b*b*22.); float dust=n3(d*5.+3.)*.6+n3(d*13.)*.4; float ds=smoothstep(.35,.75,dust+exp(-b*b*160.)*.28);
-    vec3 mw=(vec3(.115,.125,.21)*band*(.35+.9*n3(d*8.+9.))+vec3(.20,.135,.10)*exp(-b*b*60.)*.75)*(1.-.75*ds*exp(-b*b*90.)); c=mix(c,c*.62+mw*1.25,uWorld);
-    vec3 g=d*150.; vec3 i=floor(g); float s=h13(i+7.); if(s>.965-.05*band){ vec3 f=fract(g)-.5; c+=uWorld*vec3(.8,.88,1.)*smoothstep(.3,.0,length(f))*(.25+h13(i+2.))*.55; } }
-  for(int k=0;k<2;k++){ vec3 g=d*(k==0?34.:70.); vec3 i=floor(g); float s=h13(i+float(k)*11.); if(s>.93){ vec3 f=fract(g)-.5-(vec3(h13(i+1.),h13(i+2.),h13(i+3.))-.5)*.5; float tw=.7+.3*sin(uTime*(1.5+3.*h13(i+4.))+s*200.);
-    c+=mix(vec3(1.,.82,.6),vec3(.65,.8,1.),h13(i+5.))*exp(-dot(f,f)*(k==0?210.:120.))*tw*(k==0?1.5:.7)*(.35+.65*uWorld+.2)*smoothstep(-.02,.2,d.y); } }
+// ночное небо внутри шара: синяя глубина, звёзды, тёплая дымка у горизонта; в мире обсерватории — Млечный Путь и слабое свечение воздуха над горами.
+// uSkyR — поворот неба вокруг полюса, uSkyP — сдвиг от наклона телефона (чем дальше слой, тем больше едет за взглядом; normalize держит его на сфере, иначе звёзды при наклоне мигают), uSkyT — время, 0…1 за 64 с
+vec3 nightSky(vec3 v){ vec3 d=uSkyR*v;
+  float h=clamp(v.y,-.2,1.); vec3 c=mix(vec3(.022,.056,.128),vec3(.0035,.0095,.034),smoothstep(-.02,.8,h)); c+=vec3(.050,.028,.013)*uSkyGlow*exp(-max(h,0.)*11.);
+  if(uWorld>.001){ vec3 e=normalize(d-uSkyP), ax=normalize(vec3(.62,.42,.30)); float b=dot(e,ax)+.05*sin(e.x*5.); float band=exp(-b*b*22.); float dust=n3(e*5.+3.)*.6+n3(e*13.)*.4; float ds=smoothstep(.35,.75,dust+exp(-b*b*160.)*.28);
+    vec3 mw=(vec3(.115,.125,.21)*band*(.35+.9*n3(e*8.+9.))+vec3(.20,.135,.10)*exp(-b*b*60.)*.75)*(1.-.75*ds*exp(-b*b*90.)); c=mix(c,c*.62+mw*1.25,uWorld);
+    float a=uSkyT*6.2832, w=n3(vec3(v.x*3.2+cos(a)*.7,v.y*9.-sin(a)*.5,v.z*3.2+sin(a)*.7)); c+=uWorld*(vec3(.007,.013,.021)*exp(-pow((h-.17-.07*w)*9.,2.))+vec3(.034,.016,.011)*exp(-max(h,0.)*14.))*(.25+1.2*w);
+    vec3 g=e*150.; vec3 i=floor(g); float s=h13(i+7.); if(s>.965-.05*band){ vec3 f=fract(g)-.5; c+=uWorld*vec3(.8,.88,1.)*smoothstep(.3,.0,length(f))*(.25+h13(i+2.))*.55; } }
+  for(int k=0;k<2;k++){ vec3 g=normalize(d-uSkyP*(k==0?.2:.55))*(k==0?34.:70.); vec3 i=floor(g); float s=h13(i+float(k)*11.); if(s>.93){ vec3 f=fract(g)-.5-(vec3(h13(i+1.),h13(i+2.),h13(i+3.))-.5)*.5; float m=h13(i+6.), tw=.7+.3*sin(6.2832*(uSkyT*floor(15.+31.*h13(i+4.))+s*31.));
+    c+=mix(vec3(1.,.82,.6),vec3(.65,.8,1.),h13(i+5.))*exp(-dot(f,f)*(k==0?210.:120.))*tw*(k==0?1.5:.7)*(.35+.65*uWorld+.2)*mix(1.,.5+2.*m*m*m,uWorld)*smoothstep(-.02,.2,v.y); } }
   return c; }
 // фон для луча, уходящего из воды через заднюю стенку
 vec3 behind(vec3 p, vec3 d){
@@ -121,7 +123,7 @@ export function createPipeline(renderer, kit, Q) {
   const fwP = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 60, 0, 1)), fwC = [0, 1, 2, 3].map(() => new THREE.Color(0, 0, 0));
   const flameW = FLAME.clone();
   const m = {
-    glass: pm(GLASS(Q), { tRoom: null, tRoomD: null, tIn: null, tInD: null, tEnv: null, uInvVP: new THREE.Matrix4(), uVP: new THREE.Matrix4(), uInInvP: new THREE.Matrix4(), uRoomInvP: new THREE.Matrix4(), uCam: new THREE.Vector3(), uGR: new THREE.Matrix3(), uGt: new THREE.Vector3(), uBend: 1, uInside: 0, uTime: 0, uMilk: 0, uRefl: 1, uSwirl: 0, uPx: 0.001, uWorld: 0, uSkyGlow: 1, uPassage: 0, uFlame: flameW, uFlameI: 1, uFlameLean: new THREE.Vector2(), uFwP: fwP, uFwC: fwC, uMilkCol: new THREE.Color(0.105, 0.165, 0.29) }),
+    glass: pm(GLASS(Q), { tRoom: null, tRoomD: null, tIn: null, tInD: null, tEnv: null, uInvVP: new THREE.Matrix4(), uVP: new THREE.Matrix4(), uInInvP: new THREE.Matrix4(), uRoomInvP: new THREE.Matrix4(), uCam: new THREE.Vector3(), uGR: new THREE.Matrix3(), uGt: new THREE.Vector3(), uBend: 1, uInside: 0, uTime: 0, uMilk: 0, uRefl: 1, uSwirl: 0, uPx: 0.001, uWorld: 0, uSkyGlow: 1, uPassage: 0, uSkyT: 0, uSkyR: new THREE.Matrix3(), uSkyP: new THREE.Vector3(), uFlame: flameW, uFlameI: 1, uFlameLean: new THREE.Vector2(), uFwP: fwP, uFwC: fwC, uMilkCol: new THREE.Color(0.105, 0.165, 0.29) }),
     dof: pm(DOF(Q), { t: null, uRes: new THREE.Vector2(), uFocus: 200, uAp: 0, uMax: 14 }),
     down: pm(DOWN, { t: null, uTx: new THREE.Vector2(), uFirst: 0 }), up: pm(UP, { t: null, uTx: new THREE.Vector2(), uK: 1 }),
     final: pm(FINAL, { t: null, tB: null, uRes: new THREE.Vector2(), uExp: 1, uBloom: 0.14, uT: 0, uVig: 1, uFade: 1 }), fxaa: pm(FXAA, { t: null, uTx: new THREE.Vector2() }),
@@ -155,12 +157,12 @@ export function createPipeline(renderer, kit, Q) {
     const inside = s.insideK ?? (1 - smooth(GLOBE.ro - 14, GLOBE.ro + 34, dC)), bend = smooth(GLOBE.ro, GLOBE.ro + 62, dC), passage = Math.exp(-(((dC - GLOBE.ro + 2) / 7) ** 2));
     kit.U.uFogD.value = 0.0058 * inside; kit.U.uCamW.value.copy(local); kit.U.uTime.value = s.time;
     const px = 2 * Math.tan(cam.fov * Math.PI / 360) / H;
-    s.snow.mat.uniforms.uSize.value = THREE.MathUtils.lerp(0.36, 0.15, inside); s.snow.mat.uniforms.uFrac.value = Math.min(1, THREE.MathUtils.lerp(0.13, 0.42, inside) + s.energy * 1.4); s.snow.mat.uniforms.uPx.value = px; s.snow.mat.uniforms.uFocus.value = s.focus; s.snow.mat.uniforms.uCoc.value = THREE.MathUtils.lerp(0, 9 * H / 1080, inside); s.snow.sync();
+    s.snow.mat.uniforms.uSize.value = THREE.MathUtils.lerp(0.36, 0.15, inside); s.snow.mat.uniforms.uFrac.value = Math.min(1, THREE.MathUtils.lerp(0.13, 0.42, inside) * (1 - 0.72 * s.clear) + s.energy * 1.4); s.snow.mat.uniforms.uPx.value = px; s.snow.mat.uniforms.uFocus.value = s.focus; s.snow.mat.uniforms.uCoc.value = THREE.MathUtils.lerp(0, 9 * H / 1080, inside); s.snow.sync();
     renderer.setRenderTarget(rtIn); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(s.inScene, camIn);
     if (outside) { cam.near = 4; cam.far = 2600; cam.updateProjectionMatrix(); renderer.setRenderTarget(rtRoom); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(s.roomScene, cam); }
     // стекло
     M.multiplyMatrices(camIn.projectionMatrix, camIn.matrixWorldInverse); gu.uVP.value.copy(M); gu.uInvVP.value.copy(M).invert(); gu.uInInvP.value.copy(camIn.projectionMatrixInverse); gu.uRoomInvP.value.copy(cam.projectionMatrixInverse); gu.uCam.value.copy(local); gu.uGR.value.setFromMatrix4(G); gu.uGt.value.setFromMatrixPosition(G);
-    gu.tIn.value = rtIn.texture; gu.tInD.value = rtIn.depthTexture; gu.tRoom.value = rtRoom.texture; gu.tRoomD.value = rtRoom.depthTexture; gu.uBend.value = bend; gu.uInside.value = inside; gu.uTime.value = s.time; gu.uMilk.value = s.milk; gu.uSwirl.value = s.swirl; gu.uRefl.value = smooth(GLOBE.ro + 1, GLOBE.ro + 60, dC); gu.uPx.value = px; gu.uWorld.value = s.world; gu.uPassage.value = passage; gu.uFlameI.value = s.flameI; gu.uFlameLean.value.copy(s.flameLean); gu.uSkyGlow.value = 1 - 0.75 * s.world;
+    gu.tIn.value = rtIn.texture; gu.tInD.value = rtIn.depthTexture; gu.tRoom.value = rtRoom.texture; gu.tRoomD.value = rtRoom.depthTexture; gu.uBend.value = bend; gu.uInside.value = inside; gu.uTime.value = s.time; gu.uSkyT.value = ((s.time / 64) % 1 + 1) % 1; gu.uMilk.value = s.milk; gu.uSwirl.value = s.swirl; gu.uRefl.value = smooth(GLOBE.ro + 1, GLOBE.ro + 60, dC); gu.uPx.value = px; gu.uWorld.value = s.world; gu.uPassage.value = passage; gu.uFlameI.value = s.flameI; gu.uFlameLean.value.copy(s.flameLean); gu.uSkyGlow.value = 1 - 0.75 * s.world;
     pass(m.glass, rtA);
     // глубина резкости
     let src = rtA; const du = m.dof.uniforms;
